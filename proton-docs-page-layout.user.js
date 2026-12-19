@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.0.1
+// @version      1.1.0
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -29,12 +29,14 @@
   const MM_TO_PX = 96 / 25.4;
   const PAGE_MARGIN_PX = 96;
   const PAGE_GAP_PX = 24;
+  const PAGE_TOP_OFFSET_PX = 24;
   const VIEWPORT_GUTTER_PX = 16;
   const CANVAS_PROPERTIES = [
     '--pdp-page-width',
     '--pdp-page-height',
     '--pdp-page-gap',
     '--pdp-page-margin',
+    '--pdp-page-offset-top',
   ];
   const PAGE_SIZES = [
     { id: 'a4', name: 'A4', widthMm: 210, heightMm: 297, dimensions: '210 × 297 mm · 8.27 × 11.69 in' },
@@ -62,6 +64,7 @@
   let layoutPending = false;
   let printing = false;
   let lastLayoutKey = '';
+  let translatedBlocks = [];
 
   function readStoredSize() {
     try {
@@ -180,7 +183,9 @@
         max-width: none !important;
         min-width: 0 !important;
         min-height: var(--pdp-page-height) !important;
+        margin-top: var(--pdp-page-offset-top) !important;
         margin-right: auto !important;
+        margin-bottom: var(--pdp-page-offset-top) !important;
         margin-left: auto !important;
         padding: var(--pdp-page-margin) !important;
         background: transparent !important;
@@ -198,7 +203,17 @@
         width: 100%;
         border: 1px solid var(--border-norm, #d1cfcd);
         background: var(--background-norm, #fff);
-        box-shadow: 0 1px 2px rgba(12, 12, 20, 0.08), 0 8px 24px rgba(12, 12, 20, 0.08);
+      }
+      .pdp-page::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: var(--pdp-page-margin);
+        border-top: 1px dashed var(--border-norm, #d1cfcd);
+        background: rgba(127, 127, 127, 0.06);
+        pointer-events: none;
       }
       .pdp-canvas .Lexical__cursorsContainer {
         z-index: 2 !important;
@@ -397,12 +412,84 @@
         resizeObserver.observe(editor);
       }
       lastLayoutKey = '';
-      scheduleLayout();
     }
     appliedSizeId = activeSizeId;
+    scheduleLayout();
+  }
+
+  function clearBlockTranslations() {
+    translatedBlocks.forEach(({ block, originalTranslate, appliedTranslate }) => {
+      if (block.style.getPropertyValue('translate') !== appliedTranslate) return;
+      if (originalTranslate) block.style.setProperty('translate', originalTranslate);
+      else block.style.removeProperty('translate');
+    });
+    translatedBlocks = [];
+  }
+
+  function combineTranslate(value, offset) {
+    if (!value || value === 'none') return `0px ${round(offset)}px`;
+    const parts = value.split(' ');
+    const x = parts[0] || '0px';
+    const y = parts[1] || '0px';
+    const z = parts[2];
+    return [x, `calc(${y} + ${round(offset)}px)`, z].filter(Boolean).join(' ');
+  }
+
+  function layoutBlockTranslations(pageHeight, gap, margin) {
+    clearBlockTranslations();
+    const editorRect = editor.getBoundingClientRect();
+    const measurements = [];
+    Array.from(editor.children).forEach((block) => {
+      const style = window.getComputedStyle(block);
+      if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed' || !block.getClientRects().length) return;
+      const rect = block.getBoundingClientRect();
+      measurements.push({
+        block,
+        top: rect.top - editorRect.top + editor.scrollTop,
+        height: rect.height,
+        translate: style.translate,
+      });
+    });
+
+    const stride = pageHeight + gap;
+    const signature = [];
+    const translations = [];
+    let offset = 0;
+    let visualBottom = 0;
+    measurements.forEach(({ block, top, height, translate }) => {
+      let visualTop = top + offset;
+      const pageIndex = Math.max(0, Math.floor(visualTop / stride));
+      const pageTop = pageIndex * stride;
+      const contentTop = pageTop + margin;
+      const contentBottom = pageTop + pageHeight - margin;
+      if (visualTop < contentTop) {
+        offset += contentTop - visualTop;
+        visualTop = contentTop;
+      }
+      if (visualTop > contentTop && visualTop + height > contentBottom) {
+        const nextContentTop = pageTop + stride + margin;
+        offset += nextContentTop - visualTop;
+        visualTop = nextContentTop;
+      }
+      if (offset !== 0) translations.push({ block, offset, translate });
+      visualBottom = Math.max(visualBottom, visualTop + height);
+      signature.push(`${round(top)}:${round(height)}:${round(offset)}`);
+    });
+
+    translations.forEach(({ block, offset: blockOffset, translate }) => {
+      const appliedTranslate = combineTranslate(translate, blockOffset);
+      translatedBlocks.push({
+        block,
+        originalTranslate: block.style.getPropertyValue('translate'),
+        appliedTranslate,
+      });
+      block.style.setProperty('translate', appliedTranslate);
+    });
+    return { height: round(visualBottom + margin), signature: signature.join('|') };
   }
 
   function clearPageVisuals() {
+    clearBlockTranslations();
     if (resizeObserver) resizeObserver.disconnect();
     if (overlay) overlay.remove();
     overlay = null;
@@ -443,15 +530,17 @@
     canvas.style.setProperty('--pdp-page-height', `${pageHeight}px`);
     canvas.style.setProperty('--pdp-page-gap', `${gap}px`);
     canvas.style.setProperty('--pdp-page-margin', `${margin}px`);
+    canvas.style.setProperty('--pdp-page-offset-top', `${PAGE_TOP_OFFSET_PX}px`);
 
-    const contentHeight = Math.max(editor.scrollHeight, pageHeight);
+    const visualLayout = layoutBlockTranslations(pageHeight, gap, margin);
+    const contentHeight = Math.max(editor.scrollHeight, visualLayout.height, pageHeight);
     const pageCount = Math.max(1, Math.ceil((contentHeight + gap) / (pageHeight + gap)));
     const overlayHeight = round(Math.max(contentHeight, pageCount * pageHeight + (pageCount - 1) * gap));
     const canvasRect = canvas.getBoundingClientRect();
     const editorRect = editor.getBoundingClientRect();
     const left = round(editorRect.left - canvasRect.left + canvas.scrollLeft);
     const top = round(editorRect.top - canvasRect.top + canvas.scrollTop);
-    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, contentHeight, pageCount, overlayHeight, left, top]);
+    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, contentHeight, pageCount, overlayHeight, left, top, visualLayout.signature]);
     if (layoutKey === lastLayoutKey) return;
     lastLayoutKey = layoutKey;
 
