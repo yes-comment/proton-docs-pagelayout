@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.5.2
+// @version      1.6.0
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -31,18 +31,19 @@
   const PRINT_LINE_HEIGHT_RATIO = 1.5;
   const PRINT_MIN_LINE_HEIGHT_PX = PRINT_LINE_HEIGHT_RATIO * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_PARAGRAPH_SPACING_PX = 0.75 * PRINT_ROOT_FONT_SIZE_PX;
-  const PRINT_BODY_PADDING_PX = 0.5 * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_EDITOR_PADDING_PX = 3.5 * PRINT_ROOT_FONT_SIZE_PX;
-  const PAGE_MARGIN_PX = PRINT_BODY_PADDING_PX + PRINT_EDITOR_PADDING_PX;
+  const PAGE_MARGIN_PX = PRINT_EDITOR_PADDING_PX;
   const PAGE_GAP_PX = 24;
   const PAGE_TOP_OFFSET_PX = 24;
-  const VIEWPORT_GUTTER_PX = 16;
   const CANVAS_PROPERTIES = [
     '--pdp-page-width',
     '--pdp-page-height',
     '--pdp-page-gap',
     '--pdp-page-margin',
     '--pdp-editor-min-height',
+    '--pdp-editor-font-size',
+    '--pdp-editor-line-height',
+    '--pdp-paragraph-spacing',
     '--pdp-page-offset-top',
   ];
   const PAGE_SIZES = [
@@ -216,6 +217,18 @@
         );
         outline: none !important;
         box-shadow: none !important;
+        font-size: var(--pdp-editor-font-size) !important;
+        line-height: var(--pdp-editor-line-height) !important;
+      }
+      .pdp-editor > :not(:first-child, [class*="Lexical__h"]),
+      .pdp-editor > .Lexical__paragraph:not(:first-child) {
+        margin-block-start: var(--pdp-paragraph-spacing) !important;
+      }
+      .pdp-editor > .Lexical__paragraph {
+        margin-block-end: 0 !important;
+      }
+      .pdp-editor > :first-child {
+        margin-block-start: 0 !important;
       }
       @media print {
         .pdp-toolbar-item {
@@ -397,11 +410,13 @@
         resizeObserver.observe(canvas);
         resizeObserver.observe(editor);
       }
-      if (typographyObserver) typographyObserver.disconnect();
-      typographyObserver = new MutationObserver(scheduleLayout);
-      typographyObserver.observe(editor, { attributes: true, attributeFilter: ['style', 'class'] });
       lastLayoutKey = '';
     }
+    if (typographyObserver) typographyObserver.disconnect();
+    typographyObserver = new MutationObserver(scheduleLayout);
+    typographyObserver.observe(editor, { attributes: true, attributeFilter: ['style', 'class'] });
+    const textElement = editor.querySelector('[data-lexical-text="true"]');
+    if (textElement) typographyObserver.observe(textElement, { attributes: true, attributeFilter: ['style', 'class'] });
     appliedSizeId = activeSizeId;
     scheduleLayout();
   }
@@ -500,27 +515,11 @@
     });
   }
 
-  function measureTypography() {
-    const editorStyle = window.getComputedStyle(editor);
+  function measureFontSize() {
     const textElement = editor.querySelector('[data-lexical-text="true"]');
-    const textStyle = textElement ? window.getComputedStyle(textElement) : editorStyle;
-    const rootFontSize = parseFloat(editorStyle.fontSize) || 16;
-    const fontSize = parseFloat(textStyle.fontSize) || rootFontSize;
-    const lineHeight = parseFloat(editorStyle.lineHeight) || rootFontSize * PRINT_LINE_HEIGHT_RATIO;
-    const paragraphs = editor.querySelectorAll(':scope > .Lexical__paragraph');
-    let paragraphSpacing = rootFontSize * 0.75;
-    if (paragraphs.length > 1) {
-      const measuredSpacing = parseFloat(window.getComputedStyle(paragraphs[1]).marginBlockStart);
-      if (Number.isFinite(measuredSpacing)) paragraphSpacing = measuredSpacing;
-    }
-    return { fontSize, lineHeight, paragraphSpacing };
-  }
-
-  function measurePrintLayout(fontSize, usableHeight) {
-    const lineHeight = Math.max(PRINT_MIN_LINE_HEIGHT_PX, fontSize * PRINT_LINE_HEIGHT_RATIO);
-    const stride = lineHeight + PRINT_PARAGRAPH_SPACING_PX;
-    const lineCount = usableHeight < lineHeight ? 1 : 1 + Math.floor((usableHeight - lineHeight) / stride);
-    return { lineCount, lineHeight };
+    const textStyle = textElement ? window.getComputedStyle(textElement) : null;
+    const editorStyle = window.getComputedStyle(editor);
+    return parseFloat(textStyle?.fontSize) || parseFloat(editorStyle.fontSize) || 16;
   }
 
   function layoutPages() {
@@ -528,39 +527,28 @@
     const size = PAGE_SIZES.find((item) => item.id === activeSizeId);
     if (!size) return;
 
-    const viewportElement = canvas.parentElement || canvas;
-    const viewportWidth = viewportElement.clientWidth || canvas.clientWidth;
-    if (!viewportWidth) return;
-    const viewportStyle = window.getComputedStyle(viewportElement);
-    const horizontalPadding = (parseFloat(viewportStyle.paddingLeft) || 0) + (parseFloat(viewportStyle.paddingRight) || 0);
-    const availableWidth = Math.max(1, viewportWidth - horizontalPadding - VIEWPORT_GUTTER_PX * 2);
-    const naturalWidth = size.widthMm * MM_TO_PX;
-    const naturalHeight = size.heightMm * MM_TO_PX;
-    const viewportScale = Math.min(1, availableWidth / naturalWidth);
-    const typography = measureTypography();
-    const naturalUsableHeight = naturalHeight - 2 * PAGE_MARGIN_PX;
-    const printUsableHeight = naturalHeight - 2 * PRINT_EDITOR_PADDING_PX;
-    const printLayout = measurePrintLayout(typography.fontSize, printUsableHeight);
-    const targetContentHeight = typography.lineHeight + (printLayout.lineCount - 1) * (typography.lineHeight + typography.paragraphSpacing);
-    const requiredScale = activeSizeId === 'a4' && naturalUsableHeight > 0 ? targetContentHeight / naturalUsableHeight : viewportScale;
-    const scale = Math.max(viewportScale, requiredScale);
-    const pageWidth = round(naturalWidth * scale);
-    const pageHeight = round(naturalHeight * scale);
-    const gap = round(Math.max(12, PAGE_GAP_PX * scale));
-    const margin = round(PAGE_MARGIN_PX * scale);
+    const pageWidth = round(size.widthMm * MM_TO_PX);
+    const pageHeight = round(size.heightMm * MM_TO_PX);
+    const gap = PAGE_GAP_PX;
+    const margin = round(PAGE_MARGIN_PX);
+    const fontSize = measureFontSize();
+    const lineHeight = round(Math.max(PRINT_MIN_LINE_HEIGHT_PX, fontSize * PRINT_LINE_HEIGHT_RATIO));
 
     canvas.style.setProperty('--pdp-page-width', `${pageWidth}px`);
     canvas.style.setProperty('--pdp-page-height', `${pageHeight}px`);
     canvas.style.setProperty('--pdp-page-gap', `${gap}px`);
     canvas.style.setProperty('--pdp-page-margin', `${margin}px`);
     canvas.style.setProperty('--pdp-page-offset-top', `${PAGE_TOP_OFFSET_PX}px`);
+    canvas.style.setProperty('--pdp-editor-font-size', `${fontSize}px`);
+    canvas.style.setProperty('--pdp-editor-line-height', `${lineHeight}px`);
+    canvas.style.setProperty('--pdp-paragraph-spacing', `${PRINT_PARAGRAPH_SPACING_PX}px`);
 
     const visualLayout = layoutBlockTranslations(pageHeight, gap, margin);
     const contentHeight = Math.max(visualLayout.height, pageHeight);
     const pageCount = Math.max(1, Math.ceil((contentHeight + gap) / (pageHeight + gap)));
     const editorMinHeight = round(Math.max(contentHeight, pageCount * pageHeight + (pageCount - 1) * gap));
     canvas.style.setProperty('--pdp-editor-min-height', `${editorMinHeight}px`);
-    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, typography.fontSize, typography.lineHeight, typography.paragraphSpacing, printLayout.lineCount, printLayout.lineHeight, targetContentHeight, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
+    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, fontSize, lineHeight, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
     if (layoutKey === lastLayoutKey) return;
     lastLayoutKey = layoutKey;
   }
