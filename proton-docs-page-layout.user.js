@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.5.1
+// @version      1.5.2
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -503,12 +503,10 @@
   function measureTypography() {
     const editorStyle = window.getComputedStyle(editor);
     const textElement = editor.querySelector('[data-lexical-text="true"]');
-    const firstParagraph = editor.querySelector(':scope > .Lexical__paragraph');
-    const paragraphStyle = firstParagraph ? window.getComputedStyle(firstParagraph) : editorStyle;
-    const textStyle = textElement ? window.getComputedStyle(textElement) : paragraphStyle;
+    const textStyle = textElement ? window.getComputedStyle(textElement) : editorStyle;
     const rootFontSize = parseFloat(editorStyle.fontSize) || 16;
     const fontSize = parseFloat(textStyle.fontSize) || rootFontSize;
-    const lineHeight = parseFloat(paragraphStyle.lineHeight) || rootFontSize * PRINT_LINE_HEIGHT_RATIO;
+    const lineHeight = parseFloat(editorStyle.lineHeight) || rootFontSize * PRINT_LINE_HEIGHT_RATIO;
     const paragraphs = editor.querySelectorAll(':scope > .Lexical__paragraph');
     let paragraphSpacing = rootFontSize * 0.75;
     if (paragraphs.length > 1) {
