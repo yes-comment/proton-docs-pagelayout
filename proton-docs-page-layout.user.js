@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.4.0
+// @version      1.4.1
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -177,6 +177,12 @@
         background: var(--border-weak);
       }
       .pdp-canvas {
+        box-sizing: border-box;
+        width: var(--pdp-page-width) !important;
+        min-width: var(--pdp-page-width) !important;
+        max-width: none !important;
+        padding: 0 !important;
+        overflow: visible !important;
         border: 0;
         outline: none;
         box-shadow: none;
