@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.5.0
+// @version      1.5.1
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -502,10 +502,15 @@
 
   function measureTypography() {
     const editorStyle = window.getComputedStyle(editor);
-    const fontSize = parseFloat(editorStyle.fontSize) || 16;
-    const lineHeight = parseFloat(editorStyle.lineHeight) || fontSize * PRINT_LINE_HEIGHT_RATIO;
+    const textElement = editor.querySelector('[data-lexical-text="true"]');
+    const firstParagraph = editor.querySelector(':scope > .Lexical__paragraph');
+    const paragraphStyle = firstParagraph ? window.getComputedStyle(firstParagraph) : editorStyle;
+    const textStyle = textElement ? window.getComputedStyle(textElement) : paragraphStyle;
+    const rootFontSize = parseFloat(editorStyle.fontSize) || 16;
+    const fontSize = parseFloat(textStyle.fontSize) || rootFontSize;
+    const lineHeight = parseFloat(paragraphStyle.lineHeight) || rootFontSize * PRINT_LINE_HEIGHT_RATIO;
     const paragraphs = editor.querySelectorAll(':scope > .Lexical__paragraph');
-    let paragraphSpacing = fontSize * 0.75;
+    let paragraphSpacing = rootFontSize * 0.75;
     if (paragraphs.length > 1) {
       const measuredSpacing = parseFloat(window.getComputedStyle(paragraphs[1]).marginBlockStart);
       if (Number.isFinite(measuredSpacing)) paragraphSpacing = measuredSpacing;
@@ -536,7 +541,8 @@
     const viewportScale = Math.min(1, availableWidth / naturalWidth);
     const typography = measureTypography();
     const naturalUsableHeight = naturalHeight - 2 * PAGE_MARGIN_PX;
-    const printLayout = measurePrintLayout(typography.fontSize, naturalUsableHeight);
+    const printUsableHeight = naturalHeight - 2 * PRINT_EDITOR_PADDING_PX;
+    const printLayout = measurePrintLayout(typography.fontSize, printUsableHeight);
     const targetContentHeight = typography.lineHeight + (printLayout.lineCount - 1) * (typography.lineHeight + typography.paragraphSpacing);
     const requiredScale = activeSizeId === 'a4' && naturalUsableHeight > 0 ? targetContentHeight / naturalUsableHeight : viewportScale;
     const scale = Math.max(viewportScale, requiredScale);
