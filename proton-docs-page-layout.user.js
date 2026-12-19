@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.0.0
-// @description  Visual page-size guides for the Proton Docs editor
+// @version      1.0.1
+// @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
 // @grant        none
+// @inject-into  auto
 // @run-at       document-idle
 // ==/UserScript==
 
