@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.4.2
+// @version      1.5.0
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -28,10 +28,12 @@
   const DEFAULT_SIZE = 'a4';
   const MM_TO_PX = 96 / 25.4;
   const PRINT_ROOT_FONT_SIZE_PX = 10 * 96 / 72;
+  const PRINT_LINE_HEIGHT_RATIO = 1.5;
+  const PRINT_MIN_LINE_HEIGHT_PX = PRINT_LINE_HEIGHT_RATIO * PRINT_ROOT_FONT_SIZE_PX;
+  const PRINT_PARAGRAPH_SPACING_PX = 0.75 * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_BODY_PADDING_PX = 0.5 * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_EDITOR_PADDING_PX = 3.5 * PRINT_ROOT_FONT_SIZE_PX;
   const PAGE_MARGIN_PX = PRINT_BODY_PADDING_PX + PRINT_EDITOR_PADDING_PX;
-  const A4_TARGET_PARAGRAPHS = 34;
   const PAGE_GAP_PX = 24;
   const PAGE_TOP_OFFSET_PX = 24;
   const VIEWPORT_GUTTER_PX = 16;
@@ -501,7 +503,7 @@
   function measureTypography() {
     const editorStyle = window.getComputedStyle(editor);
     const fontSize = parseFloat(editorStyle.fontSize) || 16;
-    const lineHeight = parseFloat(editorStyle.lineHeight) || fontSize * 1.5;
+    const lineHeight = parseFloat(editorStyle.lineHeight) || fontSize * PRINT_LINE_HEIGHT_RATIO;
     const paragraphs = editor.querySelectorAll(':scope > .Lexical__paragraph');
     let paragraphSpacing = fontSize * 0.75;
     if (paragraphs.length > 1) {
@@ -509,6 +511,13 @@
       if (Number.isFinite(measuredSpacing)) paragraphSpacing = measuredSpacing;
     }
     return { fontSize, lineHeight, paragraphSpacing };
+  }
+
+  function measurePrintLayout(fontSize, usableHeight) {
+    const lineHeight = Math.max(PRINT_MIN_LINE_HEIGHT_PX, fontSize * PRINT_LINE_HEIGHT_RATIO);
+    const stride = lineHeight + PRINT_PARAGRAPH_SPACING_PX;
+    const lineCount = usableHeight < lineHeight ? 1 : 1 + Math.floor((usableHeight - lineHeight) / stride);
+    return { lineCount, lineHeight };
   }
 
   function layoutPages() {
@@ -526,8 +535,9 @@
     const naturalHeight = size.heightMm * MM_TO_PX;
     const viewportScale = Math.min(1, availableWidth / naturalWidth);
     const typography = measureTypography();
-    const targetContentHeight = typography.lineHeight + (A4_TARGET_PARAGRAPHS - 1) * (typography.lineHeight + typography.paragraphSpacing);
     const naturalUsableHeight = naturalHeight - 2 * PAGE_MARGIN_PX;
+    const printLayout = measurePrintLayout(typography.fontSize, naturalUsableHeight);
+    const targetContentHeight = typography.lineHeight + (printLayout.lineCount - 1) * (typography.lineHeight + typography.paragraphSpacing);
     const requiredScale = activeSizeId === 'a4' && naturalUsableHeight > 0 ? targetContentHeight / naturalUsableHeight : viewportScale;
     const scale = Math.max(viewportScale, requiredScale);
     const pageWidth = round(naturalWidth * scale);
@@ -546,7 +556,7 @@
     const pageCount = Math.max(1, Math.ceil((contentHeight + gap) / (pageHeight + gap)));
     const editorMinHeight = round(Math.max(contentHeight, pageCount * pageHeight + (pageCount - 1) * gap));
     canvas.style.setProperty('--pdp-editor-min-height', `${editorMinHeight}px`);
-    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, typography.fontSize, typography.lineHeight, typography.paragraphSpacing, targetContentHeight, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
+    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, typography.fontSize, typography.lineHeight, typography.paragraphSpacing, printLayout.lineCount, printLayout.lineHeight, targetContentHeight, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
     if (layoutKey === lastLayoutKey) return;
     lastLayoutKey = layoutKey;
   }
