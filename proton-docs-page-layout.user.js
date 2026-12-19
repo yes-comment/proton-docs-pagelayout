@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      3.0.0
+// @version      3.0.1
 // @description  Isolated visual page layout and print preview for Proton Docs
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -27,6 +27,8 @@
     pageBreak: '.Lexical__pageBreak',
     cursors: '.Lexical__cursorsContainer',
     toolbar: '[data-testid="undo-redo-options"], [data-testid="editor-toolbar"], .editor-toolbar, [role="toolbar"]',
+    toolbarAnchor: '[data-testid="content-properties-button"]',
+    toolbarGroup: '[data-testid="undo-redo-options"]',
     linkPopover: '[data-testid="link-popover"], [data-testid="link-editor"], [data-testid="edit-link-popover"], .LinkPlugin__linkEditor, [class*="Link"][class*="Popover"], [aria-label="Edit link"], [aria-label="Insert link"]',
     tableToolbar: '[data-testid="table-button-group"]',
     tableResizer: '.TableCellResizer__resizer, [data-testid="table-cell-resizer"]',
@@ -740,9 +742,9 @@
 
   const HOST_CSS = `
     :host{position:fixed;inset:0;z-index:2147483646;pointer-events:none;font-family:inherit;color:var(--pdp-ui-text)}
-    .pdp-panel{position:fixed;top:12px;right:12px;pointer-events:auto;font-size:13px;line-height:1.4}
+    .pdp-panel{position:fixed;top:72px;right:12px;pointer-events:auto;font-size:13px;line-height:1.4}
     .pdp-launch,.pdp-nav-button,.pdp-option{font:inherit;color:var(--pdp-ui-text);border:1px solid var(--pdp-ui-border);background:var(--pdp-ui-background);cursor:pointer}
-    .pdp-launch{width:36px;height:36px;border-radius:8px;box-shadow:var(--pdp-popover-shadow)}
+    .pdp-launch{min-width:36px;width:auto;height:36px;padding:0 10px;border-radius:8px;box-shadow:var(--pdp-popover-shadow);font-weight:600}
     .pdp-launch[aria-expanded="true"],.pdp-nav-button:hover:not(:disabled){background:var(--pdp-ui-active);color:var(--pdp-ui-active-text)}
     .pdp-popover{position:absolute;top:44px;right:0;width:360px;max-width:calc(100vw - 24px);max-height:min(720px,calc(100vh - 72px));overflow-y:auto;padding:6px;border:1px solid var(--pdp-ui-border);border-radius:12px;background:var(--pdp-ui-background);color:var(--pdp-ui-text);box-shadow:var(--pdp-popover-shadow)}
     .pdp-popover[hidden],.pdp-panel[hidden]{display:none!important}
@@ -985,7 +987,7 @@
     constructor(app) {
       this.app = app;
       this.panel = document.createElement('div'); this.panel.className = 'pdp-panel';
-      this.launch = this.button('▦', 'Page layout and preview', () => this.toggle());
+      this.launch = this.button('Pages', 'Enable page layout and preview', () => this.toggle());
       this.launch.className = 'pdp-launch';
       this.launch.setAttribute('aria-haspopup', 'dialog'); this.launch.setAttribute('aria-expanded', 'false');
       this.menu = document.createElement('div'); this.menu.className = 'pdp-popover'; this.menu.hidden = true;
@@ -1028,6 +1030,8 @@
     }
     buildSettings() {
       this.sizeOptions = new Map(); this.settingOptions = [];
+      this.section('Page layout');
+      this.enabledOption = this.option('Enable page layout', 'Show page boundaries and preview controls', false, () => this.app.toggleEnabled(), 'checkbox');
       this.section('Page size');
       this.sizeOptions.set('none', this.option('None (pageless)', 'Infinite canvas', false, () => this.app.selectSize('none')));
       PAGE_SIZES.forEach((size) => this.sizeOptions.set(size.id, this.option(size.name, size.dimensions, false, () => this.app.selectSize(size.id))));
@@ -1066,8 +1070,26 @@
       label.appendChild(input); label.className = 'pdp-custom-margins'; this.menu.appendChild(label); return input;
     }
     toggle() {
+      this.app.scheduleSync();
+      if (this.app.state.activeSizeId === 'none') this.app.toggleEnabled();
       this.menu.hidden = !this.menu.hidden; this.launch.setAttribute('aria-expanded', String(!this.menu.hidden));
       if (!this.menu.hidden) { this.update(); (this.menu.querySelector('[aria-checked="true"]') || this.launch).focus(); }
+    }
+    position() {
+      const anchor = document.querySelector(SELECTORS.toolbarAnchor) || document.querySelector(SELECTORS.toolbarGroup);
+      if (anchor && anchor.isConnected) {
+        const rect = anchor.getBoundingClientRect();
+        if (rect.width || rect.height) {
+          const left = rect.left >= 96 ? rect.left - 76 : rect.right + 8;
+          this.panel.style.left = px(Math.max(8, left));
+          this.panel.style.top = px(Math.max(8, rect.top - 2));
+          this.panel.style.right = 'auto';
+          return;
+        }
+      }
+      this.panel.style.left = 'auto';
+      this.panel.style.top = '72px';
+      this.panel.style.right = '12px';
     }
     close() { this.menu.hidden = true; this.launch.setAttribute('aria-expanded', 'false'); }
     onKeydown(event) {
@@ -1082,8 +1104,14 @@
       event.preventDefault(); if (options[next]) options[next].focus();
     }
     update() {
-      const { activeSizeId, settings, model, currentPage, geometry, editor, previewMode } = this.app.state;
-      this.panel.hidden = !editor;
+      const { activeSizeId, settings, model, currentPage, geometry, editor, canvas, previewMode } = this.app.state;
+      this.panel.hidden = false;
+      this.position();
+      this.launch.textContent = activeSizeId === 'none' ? 'Enable pages' : 'Pages';
+      const launchLabel = activeSizeId === 'none' ? 'Enable page layout' : 'Page layout and preview';
+      this.launch.setAttribute('aria-label', launchLabel);
+      this.launch.title = launchLabel;
+      this.enabledOption.setAttribute('aria-checked', String(activeSizeId !== 'none'));
       this.sizeOptions.forEach((element, key) => element.setAttribute('aria-checked', String(key === activeSizeId)));
       this.settingOptions.forEach(({ key, value, element }) => element.setAttribute('aria-checked', String(settings[key] === value)));
       this.previewOption.setAttribute('aria-checked', String(previewMode));
@@ -1091,8 +1119,11 @@
       if (this.app.host.shadow.activeElement !== this.customBlock) this.customBlock.value = String(settings.customBlockMargin);
       if (this.app.host.shadow.activeElement !== this.customInline) this.customInline.value = String(settings.customInlineMargin);
       const count = model ? model.pageCount : 1;
-      this.status.textContent = `${currentPage} / ${count} · ${Math.round((geometry ? geometry.zoom : 1) * 100)}%`;
-      this.previous.disabled = currentPage <= 1; this.next.disabled = currentPage >= count;
+      if (!editor) this.status.textContent = 'Editor not detected · click to rescan';
+      else if (!canvas) this.status.textContent = 'Editor layout not detected';
+      else this.status.textContent = `${currentPage} / ${count} · ${Math.round((geometry ? geometry.zoom : 1) * 100)}%`;
+      this.previous.disabled = !model || currentPage <= 1;
+      this.next.disabled = !model || currentPage >= count;
     }
   }
 
@@ -1334,6 +1365,7 @@
         previewDescriptors: new Map(), previewCache: new Map(), lastLayoutKey: '', lastViewportWidth: 1,
         currentPage: 1, geometryDirty: true, centeringDirty: true, printing: false, floatingVerifyPass: 0,
       };
+      this.lastEnabledSize = this.state.activeSizeId === 'none' ? 'a4' : this.state.activeSizeId;
     }
     readSize() {
       try {
@@ -1426,6 +1458,8 @@
       const panel = canvas || editor && editor.parentElement;
       const leftPanel = canvas && canvas.parentElement ? canvas.parentElement.querySelector(SELECTORS.leftPanel) : null;
       const rightPanel = canvas && canvas.parentElement ? canvas.parentElement.querySelector(SELECTORS.rightPanel) : null;
+      if (editor && canvas) this.scheduler.cancel('retry');
+      else this.scheduler.debounce('retry', () => this.scheduleSync(), 500);
       const changed = body !== this.state.body || editor !== this.state.editor || canvas !== this.state.canvas || scrollElement !== this.state.scrollElement || leftPanel !== this.state.leftPanel || rightPanel !== this.state.rightPanel;
       if (changed) {
         this.observers.detach();
@@ -1527,7 +1561,11 @@
       } else if (!floatingChanged) this.state.floatingVerifyPass = 0;
       this.scheduler.raf('overlayPosition', () => this.navigation.syncOverlay());
     }
+    toggleEnabled() {
+      this.selectSize(this.state.activeSizeId === 'none' ? this.lastEnabledSize || 'a4' : 'none');
+    }
     selectSize(sizeId) {
+      if (sizeId !== 'none') this.lastEnabledSize = sizeId;
       this.state.activeSizeId = sizeId; this.state.geometryDirty = true; this.state.lastLayoutKey = '';
       this.storeSettings(); this.ui.close();
       if (sizeId === 'none') {
