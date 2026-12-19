@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.4.1
+// @version      1.4.2
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -514,11 +514,14 @@
   function layoutPages() {
     if (printing || !editor || !canvas || activeSizeId === 'none') return;
     const size = PAGE_SIZES.find((item) => item.id === activeSizeId);
-    if (!size || !canvas.clientWidth) return;
+    if (!size) return;
 
-    const canvasStyle = window.getComputedStyle(canvas);
-    const horizontalPadding = (parseFloat(canvasStyle.paddingLeft) || 0) + (parseFloat(canvasStyle.paddingRight) || 0);
-    const availableWidth = Math.max(1, canvas.clientWidth - horizontalPadding - VIEWPORT_GUTTER_PX * 2);
+    const viewportElement = canvas.parentElement || canvas;
+    const viewportWidth = viewportElement.clientWidth || canvas.clientWidth;
+    if (!viewportWidth) return;
+    const viewportStyle = window.getComputedStyle(viewportElement);
+    const horizontalPadding = (parseFloat(viewportStyle.paddingLeft) || 0) + (parseFloat(viewportStyle.paddingRight) || 0);
+    const availableWidth = Math.max(1, viewportWidth - horizontalPadding - VIEWPORT_GUTTER_PX * 2);
     const naturalWidth = size.widthMm * MM_TO_PX;
     const naturalHeight = size.heightMm * MM_TO_PX;
     const viewportScale = Math.min(1, availableWidth / naturalWidth);
