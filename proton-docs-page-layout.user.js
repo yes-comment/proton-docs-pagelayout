@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.6.0
+// @version      1.7.0
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -29,9 +29,11 @@
   const MM_TO_PX = 96 / 25.4;
   const PRINT_ROOT_FONT_SIZE_PX = 10 * 96 / 72;
   const PRINT_LINE_HEIGHT_RATIO = 1.5;
-  const PRINT_MIN_LINE_HEIGHT_PX = PRINT_LINE_HEIGHT_RATIO * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_PARAGRAPH_SPACING_PX = 0.75 * PRINT_ROOT_FONT_SIZE_PX;
   const PRINT_EDITOR_PADDING_PX = 3.5 * PRINT_ROOT_FONT_SIZE_PX;
+  const PRINT_BODY_PADDING_PX = 0.5 * PRINT_ROOT_FONT_SIZE_PX;
+  const PRINT_INLINE_MARGIN_PERCENT = 10;
+  const PRINT_INLINE_PADDING_EXTRA_PX = (1 - 2 * PRINT_INLINE_MARGIN_PERCENT / 100) * PRINT_BODY_PADDING_PX;
   const PAGE_MARGIN_PX = PRINT_EDITOR_PADDING_PX;
   const PAGE_GAP_PX = 24;
   const PAGE_TOP_OFFSET_PX = 24;
@@ -40,6 +42,7 @@
     '--pdp-page-height',
     '--pdp-page-gap',
     '--pdp-page-margin',
+    '--pdp-page-inline-margin',
     '--pdp-editor-min-height',
     '--pdp-editor-font-size',
     '--pdp-editor-line-height',
@@ -184,6 +187,7 @@
         width: var(--pdp-page-width) !important;
         min-width: var(--pdp-page-width) !important;
         max-width: none !important;
+        margin-inline: auto !important;
         padding: 0 !important;
         overflow: visible !important;
         border: 0;
@@ -201,7 +205,8 @@
         margin-right: auto !important;
         margin-bottom: var(--pdp-page-offset-top) !important;
         margin-left: auto !important;
-        padding: var(--pdp-page-margin) !important;
+        padding-block: var(--pdp-page-margin) !important;
+        padding-inline: var(--pdp-page-inline-margin) !important;
         border-inline: 1px solid var(--border-norm, #d1cfcd);
         background-color: transparent;
         background-image: repeating-linear-gradient(
@@ -415,8 +420,9 @@
     if (typographyObserver) typographyObserver.disconnect();
     typographyObserver = new MutationObserver(scheduleLayout);
     typographyObserver.observe(editor, { attributes: true, attributeFilter: ['style', 'class'] });
-    const textElement = editor.querySelector('[data-lexical-text="true"]');
-    if (textElement) typographyObserver.observe(textElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    editor.querySelectorAll('[data-lexical-text="true"]').forEach((textElement) => {
+      typographyObserver.observe(textElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    });
     appliedSizeId = activeSizeId;
     scheduleLayout();
   }
@@ -515,13 +521,6 @@
     });
   }
 
-  function measureFontSize() {
-    const textElement = editor.querySelector('[data-lexical-text="true"]');
-    const textStyle = textElement ? window.getComputedStyle(textElement) : null;
-    const editorStyle = window.getComputedStyle(editor);
-    return parseFloat(textStyle?.fontSize) || parseFloat(editorStyle.fontSize) || 16;
-  }
-
   function layoutPages() {
     if (printing || !editor || !canvas || activeSizeId === 'none') return;
     const size = PAGE_SIZES.find((item) => item.id === activeSizeId);
@@ -531,16 +530,15 @@
     const pageHeight = round(size.heightMm * MM_TO_PX);
     const gap = PAGE_GAP_PX;
     const margin = round(PAGE_MARGIN_PX);
-    const fontSize = measureFontSize();
-    const lineHeight = round(Math.max(PRINT_MIN_LINE_HEIGHT_PX, fontSize * PRINT_LINE_HEIGHT_RATIO));
 
     canvas.style.setProperty('--pdp-page-width', `${pageWidth}px`);
     canvas.style.setProperty('--pdp-page-height', `${pageHeight}px`);
     canvas.style.setProperty('--pdp-page-gap', `${gap}px`);
     canvas.style.setProperty('--pdp-page-margin', `${margin}px`);
+    canvas.style.setProperty('--pdp-page-inline-margin', `calc(${PRINT_INLINE_MARGIN_PERCENT}% + ${PRINT_INLINE_PADDING_EXTRA_PX}px)`);
     canvas.style.setProperty('--pdp-page-offset-top', `${PAGE_TOP_OFFSET_PX}px`);
-    canvas.style.setProperty('--pdp-editor-font-size', `${fontSize}px`);
-    canvas.style.setProperty('--pdp-editor-line-height', `${lineHeight}px`);
+    canvas.style.setProperty('--pdp-editor-font-size', `${PRINT_ROOT_FONT_SIZE_PX}px`);
+    canvas.style.setProperty('--pdp-editor-line-height', `${PRINT_LINE_HEIGHT_RATIO}`);
     canvas.style.setProperty('--pdp-paragraph-spacing', `${PRINT_PARAGRAPH_SPACING_PX}px`);
 
     const visualLayout = layoutBlockTranslations(pageHeight, gap, margin);
@@ -548,7 +546,7 @@
     const pageCount = Math.max(1, Math.ceil((contentHeight + gap) / (pageHeight + gap)));
     const editorMinHeight = round(Math.max(contentHeight, pageCount * pageHeight + (pageCount - 1) * gap));
     canvas.style.setProperty('--pdp-editor-min-height', `${editorMinHeight}px`);
-    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, fontSize, lineHeight, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
+    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, contentHeight, pageCount, editorMinHeight, visualLayout.signature]);
     if (layoutKey === lastLayoutKey) return;
     lastLayoutKey = layoutKey;
   }
