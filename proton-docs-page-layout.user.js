@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.2.0
+// @version      1.2.1
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -197,6 +197,8 @@
         background: transparent !important;
         font-size: var(--pdp-editor-font-size) !important;
         line-height: 1.5 !important;
+        outline: none !important;
+        box-shadow: none !important;
       }
       .pdp-editor > :not(:first-child, [class*="Lexical__h"]),
       .pdp-editor > .Lexical__paragraph:not(:first-child) {
@@ -219,7 +221,9 @@
         left: 0;
         box-sizing: border-box;
         width: 100%;
-        border: 1px solid var(--border-weak, #eae7e4);
+        border: 0;
+        outline: none;
+        box-shadow: none;
         background: var(--background-norm, #fff);
       }
       .pdp-canvas .Lexical__cursorsContainer {
