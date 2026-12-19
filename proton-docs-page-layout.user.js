@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proton Docs Page Layout
 // @namespace    https://github.com/yes-comment/proton-docs-pagelayout
-// @version      1.1.1
+// @version      1.2.0
 // @description  Visual page-size guides for the Proton Docs editor in Violentmonkey
 // @match        https://drive.proton.me/*
 // @match        https://docs-editor.proton.me/*
@@ -27,7 +27,11 @@
   const STORAGE_KEY = 'pdp.page-layout.size';
   const DEFAULT_SIZE = 'a4';
   const MM_TO_PX = 96 / 25.4;
-  const PAGE_MARGIN_PX = 96;
+  const PRINT_FONT_SIZE_PX = 10 * 96 / 72;
+  const PRINT_PARAGRAPH_SPACING_PX = 0.75 * PRINT_FONT_SIZE_PX;
+  const PRINT_BODY_PADDING_PX = 0.5 * PRINT_FONT_SIZE_PX;
+  const PRINT_EDITOR_PADDING_PX = 3.5 * PRINT_FONT_SIZE_PX;
+  const PAGE_MARGIN_PX = PRINT_BODY_PADDING_PX + PRINT_EDITOR_PADDING_PX;
   const PAGE_GAP_PX = 24;
   const PAGE_TOP_OFFSET_PX = 24;
   const VIEWPORT_GUTTER_PX = 16;
@@ -36,6 +40,8 @@
     '--pdp-page-height',
     '--pdp-page-gap',
     '--pdp-page-margin',
+    '--pdp-editor-font-size',
+    '--pdp-paragraph-spacing',
     '--pdp-page-offset-top',
   ];
   const PAGE_SIZES = [
@@ -189,6 +195,18 @@
         margin-left: auto !important;
         padding: var(--pdp-page-margin) !important;
         background: transparent !important;
+        font-size: var(--pdp-editor-font-size) !important;
+        line-height: 1.5 !important;
+      }
+      .pdp-editor > :not(:first-child, [class*="Lexical__h"]),
+      .pdp-editor > .Lexical__paragraph:not(:first-child) {
+        margin-block-start: var(--pdp-paragraph-spacing) !important;
+      }
+      .pdp-editor > .Lexical__paragraph {
+        margin-block-end: 0 !important;
+      }
+      .pdp-editor > :first-child {
+        margin-block-start: 0 !important;
       }
       .pdp-pages-overlay {
         position: absolute;
@@ -434,8 +452,8 @@
       const rect = block.getBoundingClientRect();
       measurements.push({
         block,
-        top: rect.top - editorRect.top + editor.scrollTop,
-        height: rect.height,
+        top: round(rect.top - editorRect.top + editor.scrollTop),
+        height: round(rect.height),
         translate: style.translate,
       });
     });
@@ -460,7 +478,7 @@
         offset += nextContentTop - visualTop;
         visualTop = nextContentTop;
       }
-      if (offset !== 0) translations.push({ block, offset, translate });
+      if (round(offset) !== 0) translations.push({ block, offset, translate });
       visualBottom = Math.max(visualBottom, visualTop + height);
       signature.push(`${round(top)}:${round(height)}:${round(offset)}`);
     });
@@ -513,12 +531,16 @@
     const scale = pageWidth / naturalWidth;
     const pageHeight = round(size.heightMm * MM_TO_PX * scale);
     const gap = round(Math.max(12, PAGE_GAP_PX * scale));
-    const margin = round(Math.max(16, PAGE_MARGIN_PX * scale));
+    const margin = round(PAGE_MARGIN_PX * scale);
+    const fontSize = round(PRINT_FONT_SIZE_PX * scale);
+    const paragraphSpacing = round(PRINT_PARAGRAPH_SPACING_PX * scale);
 
     canvas.style.setProperty('--pdp-page-width', `${pageWidth}px`);
     canvas.style.setProperty('--pdp-page-height', `${pageHeight}px`);
     canvas.style.setProperty('--pdp-page-gap', `${gap}px`);
     canvas.style.setProperty('--pdp-page-margin', `${margin}px`);
+    canvas.style.setProperty('--pdp-editor-font-size', `${fontSize}px`);
+    canvas.style.setProperty('--pdp-paragraph-spacing', `${paragraphSpacing}px`);
     canvas.style.setProperty('--pdp-page-offset-top', `${PAGE_TOP_OFFSET_PX}px`);
 
     const visualLayout = layoutBlockTranslations(pageHeight, gap, margin);
@@ -529,7 +551,7 @@
     const editorRect = editor.getBoundingClientRect();
     const left = round(editorRect.left - canvasRect.left + canvas.scrollLeft);
     const top = round(editorRect.top - canvasRect.top + canvas.scrollTop);
-    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, contentHeight, pageCount, overlayHeight, left, top, visualLayout.signature]);
+    const layoutKey = JSON.stringify([activeSizeId, pageWidth, pageHeight, gap, margin, fontSize, paragraphSpacing, contentHeight, pageCount, overlayHeight, left, top, visualLayout.signature]);
     if (layoutKey === lastLayoutKey) return;
     lastLayoutKey = layoutKey;
 
